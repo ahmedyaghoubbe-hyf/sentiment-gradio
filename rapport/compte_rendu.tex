@@ -1,0 +1,194 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\addto\captionsenglish{\renewcommand{\contentsname}{Table des matières}}
+\newcommand{\og}{\guillemotleft~}
+\newcommand{\fg}{~\guillemotright}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!60!black}
+
+% ---------- Boîtes colorées ----------
+\newtcolorbox{enonce}[1][]{colback=blue!5,colframe=blue!60!black,fonttitle=\bfseries,title=#1}
+\newtcolorbox{solution}[1][]{colback=green!5,colframe=green!45!black,fonttitle=\bfseries,title=#1}
+\newtcolorbox{remarque}[1][]{colback=orange!7,colframe=orange!80!black,fonttitle=\bfseries,title=#1}
+\newtcolorbox{renvoi}[1][]{colback=violet!5,colframe=violet!70!black,fonttitle=\bfseries,title=#1}
+
+% ---------- Code ----------
+\lstset{
+  language=Python, basicstyle=\ttfamily\small, keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{gray}\itshape, stringstyle=\color{green!45!black},
+  frame=single, rulecolor=\color{gray!50}, backgroundcolor=\color{gray!4},
+  breaklines=true, columns=fullflexible, showstringspaces=false,
+  literate={é}{{\'e}}1 {è}{{\`e}}1 {à}{{\`a}}1 {É}{{\'E}}1 {ê}{{\^e}}1 {ç}{{\c{c}}}1
+}
+
+% Image ou cadre de remplacement si la capture n'existe pas encore
+\newcommand{\capture}[2]{%
+  \IfFileExists{../screenshots/#1}%
+    {\includegraphics[width=0.9\linewidth]{../screenshots/#1}}%
+    {\fbox{\parbox[c][4cm][c]{0.85\linewidth}{\centering\itshape Capture à insérer :\\ \texttt{\detokenize{screenshots/#1}}}}}%
+  \par\small #2}
+
+\title{\textbf{Compte rendu --- Classification de sentiments avec Gradio}\\[4pt]
+\large Framework d'Implémentation des Projets IA --- Master IA}
+\author{Yakoub}
+\date{Novembre 2026}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\bigskip
+
+% =====================================================
+\section{Objectif}
+\begin{enonce}[Énoncé du travail]
+Créer une application Gradio qui analyse le sentiment d'un texte et affiche une
+prédiction : \textbf{positif}, \textbf{négatif} ou \textbf{neutre}.
+\end{enonce}
+
+L'objectif est de transformer un modèle de NLP pré-entraîné en une interface web
+interactive, utilisable sans écrire de code. Le choix s'est porté sur un modèle
+\emph{multilingue} afin de pouvoir analyser des textes en français, en anglais et en arabe.
+
+% =====================================================
+\section{Installation}
+\begin{solution}[Étapes]
+\begin{lstlisting}[language=bash]
+git clone https://github.com/<utilisateur>/sentiment-gradio.git
+cd sentiment-gradio
+python -m venv venv
+venv\Scripts\activate          # Windows  (Linux : source venv/bin/activate)
+pip install -r requirements.txt
+python app.py                  # puis ouvrir http://127.0.0.1:7860
+\end{lstlisting}
+\end{solution}
+
+\begin{remarque}[Dépendances]
+\texttt{gradio}, \texttt{transformers}, \texttt{torch}, \texttt{sentencepiece}
+(tokenizer de XLM-R). Au premier lancement, le modèle (environ 1,1~Go) est
+téléchargé depuis Hugging Face puis conservé en cache.
+\end{remarque}
+
+% =====================================================
+\section{Fonctionnement}
+
+\subsection{Architecture}
+\begin{center}
+\texttt{Texte} $\rightarrow$ \texttt{Tokenizer XLM-R} $\rightarrow$
+\texttt{XLM-RoBERTa} $\rightarrow$ \texttt{softmax (3 classes)} $\rightarrow$
+\texttt{Interface Gradio}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{\texttt{sentiment.py}} : charge le pipeline \texttt{text-classification}
+        une seule fois (\texttt{lru\_cache}) et renvoie les scores des trois classes.
+  \item \textbf{\texttt{app.py}} : construit l'interface avec \texttt{gr.Blocks}.
+  \item \textbf{\texttt{evaluate.py}} : mesure l'exactitude sur 12 phrases annotées.
+  \item \textbf{\texttt{tests/}} : tests unitaires avec un faux modèle (aucun téléchargement).
+\end{itemize}
+
+\subsection{Modèle}
+\texttt{cardiffnlp/twitter-xlm-roberta-base-sentiment} : modèle XLM-RoBERTa base
+pré-entraîné sur environ 198 millions de tweets multilingues, puis affiné pour
+l'analyse de sentiments (classes \texttt{negative}, \texttt{neutral}, \texttt{positive}).
+
+\subsection{Fonction de prédiction}
+\begin{lstlisting}
+def predict(text, classifier=None):
+    if text is None or not text.strip():
+        return "Veuillez saisir un texte.", {}
+    clf = classifier or get_classifier()
+    outputs = clf(text.strip(), truncation=True, max_length=512)
+    if outputs and isinstance(outputs[0], list):
+        outputs = outputs[0]
+    scores = {normalize_label(o["label"]): float(o["score"]) for o in outputs}
+    best = max(scores, key=scores.get)
+    return f"{best} ({scores[best]*100:.1f} %)", scores
+\end{lstlisting}
+
+\subsection{Interface Gradio}
+\begin{itemize}
+  \item \textbf{Entrée} : \texttt{gr.Textbox} (texte libre) + exemples cliquables.
+  \item \textbf{Sortie} : classe prédite avec sa confiance + \texttt{gr.Label}
+        affichant la probabilité de chaque classe.
+  \item Boutons \og Analyser \fg{} et \og Effacer \fg{} ; la touche Entrée lance aussi l'analyse.
+\end{itemize}
+
+\begin{renvoi}[Voir aussi]
+Le code complet se trouve dans \texttt{app.py} et \texttt{sentiment.py}
+(dépôt GitHub, section \ref{sec:ref}).
+\end{renvoi}
+
+% =====================================================
+\section{Résultats}
+
+\subsection{Captures d'écran}
+\begin{center}
+\capture{01_accueil.png}{Figure 1 -- Interface au démarrage}\bigskip
+
+\capture{02_positif.png}{Figure 2 -- Exemple prédit \emph{Positif}}\bigskip
+
+\capture{03_negatif.png}{Figure 3 -- Exemple prédit \emph{Négatif}}\bigskip
+
+\capture{04_neutre.png}{Figure 4 -- Exemple prédit \emph{Neutre}}
+\end{center}
+
+\subsection{Évaluation rapide}
+Résultats obtenus avec \texttt{python evaluate.py} sur 12 phrases (4 par classe,
+en français, anglais et arabe) :
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Classe & Phrases & Bien classées & Exactitude \\
+\midrule
+Positif & 4 & \dots & \dots \\
+Négatif & 4 & \dots & \dots \\
+Neutre  & 4 & \dots & \dots \\
+\midrule
+\textbf{Total} & \textbf{12} & \dots & \dots \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{remarque}[À compléter]
+Remplacer les \og \dots \fg{} par les valeurs affichées par \texttt{evaluate.py}.
+Un jeu de 12 phrases donne une indication qualitative, pas une mesure statistique
+fiable de la performance.
+\end{remarque}
+
+% =====================================================
+\section{Limites}
+\begin{itemize}
+  \item Modèle entraîné sur des \textbf{tweets} : moins fiable sur des textes longs ou formels.
+  \item Difficultés avec l'\textbf{ironie}, le sarcasme et les négations complexes.
+  \item Les textes sont \textbf{tronqués à 512 tokens}.
+  \item L'arabe dialectal (par exemple le hassaniya) est peu représenté dans les données d'entraînement.
+  \item Le premier lancement nécessite Internet et environ 1~Go d'espace disque ; l'inférence sur CPU est plus lente.
+\end{itemize}
+
+\begin{remarque}[Améliorations possibles]
+Affiner le modèle sur un corpus du domaine visé, ajouter l'analyse par lots
+(fichier CSV), déployer l'application sur Hugging Face Spaces.
+\end{remarque}
+
+% =====================================================
+\section{Références}\label{sec:ref}
+\begin{enumerate}
+  \item F. Barbieri, L. Espinosa Anke, J. Camacho-Collados (2022).
+        \emph{XLM-T: Multilingual Language Models in Twitter for Sentiment Analysis and Beyond}. LREC 2022.
+        \url{https://arxiv.org/abs/2104.12250}
+  \item Fiche du modèle : \url{https://huggingface.co/cardiffnlp/twitter-xlm-roberta-base-sentiment}
+  \item Documentation Gradio : \url{https://www.gradio.app/docs}
+  \item Documentation Transformers (pipelines) :
+        \url{https://huggingface.co/docs/transformers/main_classes/pipelines}
+\end{enumerate}
+
+\end{document}

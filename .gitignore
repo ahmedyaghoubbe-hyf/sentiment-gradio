@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environnements virtuels
+venv/
+.venv/
+env/
+
+# Gradio / Hugging Face
+.gradio/
+flagged/
+.cache/
+
+# LaTeX (fichiers intermédiaires)
+rapport/*.aux
+rapport/*.log
+rapport/*.out
+rapport/*.toc
+rapport/*.synctex.gz
+
+# Système
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
