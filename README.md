@@ -45,7 +45,7 @@ Prérequis : **Python 3.9+**
 
 ```bash
 # 1. Cloner le dépôt
-git clone https://github.com/<votre-utilisateur>/sentiment-gradio.git
+git clone https://github.com/<ahmedyaghoubbe-hyf>/sentiment-gradio.git
 cd sentiment-gradio
 
 # 2. Créer un environnement virtuel
